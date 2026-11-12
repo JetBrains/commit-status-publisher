@@ -77,6 +77,8 @@ import static org.mockito.Mockito.when;
 public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTestBase {
 
   private final long TASK_COMPLETION_TIMEOUT_MS = 300;
+  // buildPromotionSettingsFinalized comes from the settings freezer thread, which can lag well behind the queue
+  private static final long SETTINGS_FINALIZED_TIMEOUT_MS = 5_000;
 
   private CommitStatusPublisherListener myListener;
   private MockPublisher myPublisher;
@@ -95,6 +97,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
   public void setUp() throws Exception {
     super.setUp();
     myLastEventProcessed = null;
+    blockStartingBuilds();
     myLogger = new PublisherLogger();
     myFavoriteBuildProcessor = Mockito.spy(new DefaultFavoriteBuildProcessor());
     myBuildOwnerSupplier = Mockito.spy(new PullRequestBuildOwnerSupplier(Mockito.mock(VcsRootUsernamesManager.class)));
@@ -127,6 +130,8 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
   }
   
   private QueuedBuild addBuildToQueue(BuildPromotionEx buildPromotion) {
+    // a previous call in this test may have allowed starting builds
+    blockStartingBuilds();
     QueuedBuildEx queuedBuild = (QueuedBuildEx)buildPromotion.getBuildType().addToQueue(buildPromotion, "");
     myFixture.flushQueue();
     assertNotNull(queuedBuild);
@@ -139,11 +144,17 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     myCanStartBuilds.set(true);
   }
 
+  private void blockStartingBuilds() {
+    myCanStartBuilds.set(false);
+  }
+
   private QueuedBuildEx addBuildToQueue() {
     return addBuildToQueue("");
   }
 
   private QueuedBuildEx addBuildToQueue(@NotNull String triggeredBy) {
+    // a previous call in this test may have allowed starting builds
+    blockStartingBuilds();
     QueuedBuildEx queuedBuild = (QueuedBuildEx)myBuildType.addToQueue(triggeredBy);
     assertNotNull(queuedBuild);
     queuedBuild.getBuildPromotion().getTopDependencyGraph().collectChangesForGraph(new CancelableTaskHolder());
@@ -297,6 +308,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
   public void should_obey_publishing_disabled_property() {
     prepareVcs();
     setInternalProperty(CommitStatusPublisherListener.PUBLISHING_ENABLED_PROPERTY_NAME, "false");
+    allowStartingBuilds();
     SRunningBuild runningBuild = myFixture.startBuild(myBuildType);
     myFixture.finishBuild(runningBuild, false);
     waitForTasksToFinish(Event.FINISHED);
@@ -306,6 +318,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
   public void should_obey_publishing_disabled_parameter() {
     prepareVcs();
     myBuildType.getProject().addParameter(new SimpleParameter(CommitStatusPublisherListener.PUBLISHING_ENABLED_PROPERTY_NAME, "false"));
+    allowStartingBuilds();
     SRunningBuild runningBuild = myFixture.startBuild(myBuildType);
     myFixture.finishBuild(runningBuild, false);
     waitForTasksToFinish(Event.FINISHED);
@@ -329,6 +342,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     prepareVcs();
     setInternalProperty(CommitStatusPublisherListener.PUBLISHING_ENABLED_PROPERTY_NAME, "true");
     myBuildType.getProject().addParameter(new SimpleParameter(CommitStatusPublisherListener.PUBLISHING_ENABLED_PROPERTY_NAME, "false"));
+    allowStartingBuilds();
     SRunningBuild runningBuild = myFixture.startBuild(myBuildType);
     myFixture.finishBuild(runningBuild, false);
     myListener.buildFinished(runningBuild);
@@ -388,6 +402,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
 
   public void should_handle_async_errors() {
     prepareVcs();
+    allowStartingBuilds();
     SRunningBuild runningBuild = myFixture.startBuild(myBuildType);
     myFixture.finishBuild(runningBuild, false);
     waitForTasksToFinish(Event.FINISHED);
@@ -402,6 +417,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     prepareVcs("vcs3", "333", "rev3_2", SetVcsRootIdMode.DONT);
     myProblems.reportProblem(myPublisher, "My build", null, null, myLogger); // This problem should be cleaned during buildFinished(...)
     then(myProblemNotificationEngine.getProblems(myBuildType).size()).isEqualTo(1);
+    allowStartingBuilds();
     SRunningBuild runningBuild = myFixture.startBuild(myBuildType);
     myPublisher.shouldReportError();
     myFixture.finishBuild(runningBuild, false);
@@ -428,6 +444,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
   @TestFor(issues = "TW-47724")
   public void should_not_publish_status_for_personal_builds() throws IOException {
     prepareVcs();
+    allowStartingBuilds();
     SRunningBuild runningBuild = myFixture.startPersonalBuild(myUser, myBuildType);
     myFixture.finishBuild(runningBuild, false);
     waitForTasksToFinish(Event.FINISHED);
@@ -1009,6 +1026,9 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     myPublisher.setFallbackRevisions(Collections.singletonList(fallback));
     final SQueuedBuild queuedBuild = addBuildToQueue();
     assertNotNull(queuedBuild);
+    // QUEUED is published from buildPromotionSettingsFinalized, which arrives later from the settings freezer thread;
+    // VersionedSettingsPrecondition does not hold back a build that failed to collect changes, so start it only after that
+    waitForTasksToFinish(Event.QUEUED, SETTINGS_FINALIZED_TIMEOUT_MS);
     myServer.flushQueue();
 
     waitFor(() -> {
@@ -1201,9 +1221,13 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
   }
 
   private void waitForTasksToFinish(Event eventType) {
+    waitForTasksToFinish(eventType, TASK_COMPLETION_TIMEOUT_MS);
+  }
+
+  private void waitForTasksToFinish(Event eventType, long timeoutMillis) {
     waitForAssert(() -> {
       return myLastEventProcessed == eventType;
-    }, TASK_COMPLETION_TIMEOUT_MS);
+    }, timeoutMillis);
   }
 
   private void assertIfNoTasks(Event eventType) {
