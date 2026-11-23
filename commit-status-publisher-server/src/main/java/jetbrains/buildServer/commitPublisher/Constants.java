@@ -31,7 +31,8 @@ public class Constants {
   public static final String PUBLISHER_ID_PARAM = "publisherId";
   public static final String USER_AUTO_FAVORITE_IMPORTANT_BUILDS_PROPERTY = "automaticallyMarkImportantBuildsAsFavorite";
   public static final String BUILD_PULL_REQUEST_AUTHOR_PARAMETER = "teamcity.pullRequest.author";
-  public static final String AUTO_FAVORITE_IMPORTANT_BUILDS_ENABLED = "teamcity.commitStatusPublisher.autoFavoriteBuilds.enabled";
+  // shared with the "Builds related to me" option of the favorite builds page, which the same property shows or hides
+  public static final String AUTO_FAVORITE_IMPORTANT_BUILDS_ENABLED = "teamcity.properties.automaticallyMarkImportantBuildsAsFavorite.enabled";
   public static final String PULL_REQUEST_TAG_LABEL = "pull-request";
   public static final PropertyKey USER_AUTO_FAVORITE_PROPERTY = new SimplePropertyKey(Constants.USER_AUTO_FAVORITE_IMPORTANT_BUILDS_PROPERTY);
 

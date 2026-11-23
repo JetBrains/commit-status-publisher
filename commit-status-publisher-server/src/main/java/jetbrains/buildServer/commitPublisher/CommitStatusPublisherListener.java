@@ -148,9 +148,9 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
         @Override
         public void run(@NotNull CommitStatusPublisher publisher, @NotNull BuildRevision revision) throws PublisherException {
           publisher.buildStarted(build, revision);
-          myFavoriteBuildProcessor.markAsFavorite(build.getBuildPromotion(), myBuildOwnerSupplier);
         }
-      }
+      },
+      true
     ));
 
     myMultiNodeTasks.subscribe(Event.FINISHED.getName(), new BuildPublisherTaskConsumer (
@@ -158,9 +158,9 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
          @Override
          public void run(@NotNull CommitStatusPublisher publisher, @NotNull BuildRevision revision) throws PublisherException {
            publisher.buildFinished(build, revision);
-           myFavoriteBuildProcessor.markAsFavorite(build.getBuildPromotion(), myBuildOwnerSupplier);
          }
-       }
+       },
+       true
     ));
 
     myMultiNodeTasks.subscribe(Event.MARKED_AS_SUCCESSFUL.getName(), new BuildPublisherTaskConsumer (
@@ -207,9 +207,9 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
         @Override
         public void run(@NotNull CommitStatusPublisher publisher, @NotNull BuildRevision revision, @NotNull AdditionalTaskInfo additionalTaskInfo) throws PublisherException {
           publisher.buildQueued(buildPromotion, revision, additionalTaskInfo);
-          myFavoriteBuildProcessor.markAsFavorite(buildPromotion, myBuildOwnerSupplier);
         }
-      }
+      },
+      true
     ));
   }
 
@@ -796,6 +796,18 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
     Collection<BuildRevision> getRevisions(BuildType buildType, CommitStatusPublisher publisher);
   }
 
+  /**
+   * Runs once per event, after all publishers, and outside the publishing locks,
+   * so that a failure here is not reported or retried as a publishing failure.
+   */
+  private void markAsFavorite(@NotNull BuildPromotion buildPromotion) {
+    try {
+      myFavoriteBuildProcessor.markAsFavorite(buildPromotion, myBuildOwnerSupplier);
+    } catch (Exception e) {
+      LOG.warnAndDebugDetails("Failed to mark " + LogUtil.describe(buildPromotion) + " as favorite", e);
+    }
+  }
+
   private void runAsync(@NotNull Runnable action, @Nullable Runnable postAction) {
     try {
       CompletableFuture<Void> future = CompletableFuture.runAsync(action, myExecutorServices.getLowPriorityExecutorService());
@@ -816,9 +828,15 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
   private class BuildPublisherTaskConsumer extends PublisherTaskConsumer<PublishTask> {
 
     private final Function<SBuild, PublishTask> myTaskSupplier;
+    private final boolean myMarkAsFavorite;
 
     protected BuildPublisherTaskConsumer(Function<SBuild, PublishTask> taskSupplier) {
+      this(taskSupplier, false);
+    }
+
+    protected BuildPublisherTaskConsumer(Function<SBuild, PublishTask> taskSupplier, boolean markAsFavorite) {
       myTaskSupplier = taskSupplier;
+      myMarkAsFavorite = markAsFavorite;
     }
 
     @Override
@@ -927,6 +945,9 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
       };
 
       proccessPublishing(event, buildPromotion, publishingProcessor);
+      if (myMarkAsFavorite) {
+        markAsFavorite(buildPromotion);
+      }
     }
 
   }
@@ -934,9 +955,11 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
   private class QueuedBuildPublisherTaskConsumer extends PublisherTaskConsumer<PublishQueuedTask> {
 
     private final Function<BuildPromotion, PublishQueuedTask> myTaskSupplier;
+    private final boolean myMarkAsFavorite;
 
-    QueuedBuildPublisherTaskConsumer(Function<BuildPromotion, PublishQueuedTask> taskSupplier) {
+    QueuedBuildPublisherTaskConsumer(Function<BuildPromotion, PublishQueuedTask> taskSupplier, boolean markAsFavorite) {
       myTaskSupplier = taskSupplier;
+      myMarkAsFavorite = markAsFavorite;
     }
 
     @Override
@@ -1046,6 +1069,9 @@ public class CommitStatusPublisherListener extends BuildServerAdapter implements
         }
       };
       proccessPublishing(event, buildPromotion, publishingProcessor);
+      if (myMarkAsFavorite) {
+        markAsFavorite(buildPromotion);
+      }
     }
 
   }

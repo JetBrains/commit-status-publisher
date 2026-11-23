@@ -9,6 +9,7 @@ import jetbrains.buildServer.users.SUser;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -25,46 +26,55 @@ public class DefaultFavoriteBuildProcessor implements FavoriteBuildProcessor{
 
   @Override
   public boolean markAsFavorite(@NotNull final BuildPromotion buildPromotion, @NotNull final BuildOwnerSupplier buildOwnerSupplier) {
-    if (isAutoFavoriteEnabled() && isSupported(buildPromotion)) {
-      return addTagsToBuild(buildPromotion,
-        buildOwnerSupplier.supplyFrom(((BuildPromotionEx)buildPromotion).getRealOrDummyBuild()).stream()
-        .filter(this::shouldMarkAsFavorite)
-        .collect(Collectors.toSet()));
-    }
-    return false;
-  }
-
-  private boolean addTagsToBuild(@NotNull final BuildPromotion buildPromotion, @NotNull final Set<SUser> users) {
-    if (users.isEmpty()) {
+    if (!isAutoFavoriteEnabled() || !isSupported(buildPromotion)) {
       return false;
     }
 
-    for (final SUser user : users) {
-      buildPromotion.setPrivateTags(TAGS_TO_ADD, user);
+    final BuildPromotionEx buildPromotionEx = (BuildPromotionEx)buildPromotion;
+    final Set<SUser> users = buildOwnerSupplier.supplyFrom(buildPromotionEx.getRealOrDummyBuild()).stream()
+                                               .filter(this::shouldMarkAsFavorite)
+                                               .filter(user -> !isAlreadyTaggedFor(buildPromotion, user))
+                                               .collect(Collectors.toSet());
+    // Checked last, since it walks the dependency graph: with nobody to mark the build for, the walk is not needed.
+    if (users.isEmpty() || isCommitStatusPublisherFeatureEnabledInDependentBuilds(buildPromotionEx)) {
+      return false;
     }
+    addTagsToBuild(buildPromotion, users);
     return true;
   }
 
-  private boolean isSupported(@NotNull final BuildPromotion buildPromotion) {
-    if (hasCommitStatusPublisherFeature(buildPromotion) && !isAlreadyTagged(buildPromotion) && (buildPromotion instanceof BuildPromotionEx)) {
-      // if a commit status publisher build feature is enabled in one of the dependent builds, we have to skip this build.
-      return !isCommitStatusPublisherFeatureEnabledInDependentBuilds((BuildPromotionEx) buildPromotion);
+  private void addTagsToBuild(@NotNull final BuildPromotion buildPromotion, @NotNull final Set<SUser> users) {
+    final Set<TagData> tags = new HashSet<>();
+    for (final SUser user : users) {
+      tags.addAll(TagData.createPrivateTags(user, TAGS_TO_ADD.toArray(new String[0])));
     }
-    return false;
+    buildPromotion.addTagDatas(tags);
+  }
+
+  private boolean isSupported(@NotNull final BuildPromotion buildPromotion) {
+    return buildPromotion instanceof BuildPromotionEx && hasCommitStatusPublisherFeature(buildPromotion);
   }
 
   private boolean isAutoFavoriteEnabled() {
-    return TeamCityProperties.getBoolean(Constants.AUTO_FAVORITE_IMPORTANT_BUILDS_ENABLED);
+    return TeamCityProperties.getBooleanOrTrue(Constants.AUTO_FAVORITE_IMPORTANT_BUILDS_ENABLED);
   }
 
-  private boolean isAlreadyTagged(@NotNull BuildPromotion buildPromotion) {
-    return buildPromotion.getTagDatas().stream().anyMatch(tagData -> tagData.getLabel().equals(FavoriteBuildsManager.FAVORITE_BUILD_TAG));
+  /**
+   * The pull request tag marks a user for whom an earlier event has already processed the build. Such a user is skipped:
+   * they may have removed the favorite on purpose, and a later event must not add it back. A favorite alone does not skip
+   * the user, since another feature may have added it, and only the pull request tag survives removing the favorite.
+   */
+  private boolean isAlreadyTaggedFor(@NotNull final BuildPromotion buildPromotion, @NotNull final SUser user) {
+    return buildPromotion.getPrivateTags(user).contains(Constants.PULL_REQUEST_TAG_LABEL);
   }
 
   private boolean hasCommitStatusPublisherFeature(@NotNull final BuildPromotion buildPromotion) {
     return buildPromotion.hasBuildFeatureOfType(CommitStatusPublisherFeature.TYPE);
   }
 
+  /**
+   * If a commit status publisher build feature is enabled in one of the dependent builds, only the top build of the chain is marked.
+   */
   private boolean isCommitStatusPublisherFeatureEnabledInDependentBuilds(@NotNull final BuildPromotionEx buildPromotion) {
     final AtomicBoolean isCommitStatusPublisherFeatureUsedByDependents = new AtomicBoolean(false);
     buildPromotion.traverseDependedOnMe(dependent -> {

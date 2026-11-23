@@ -1137,10 +1137,26 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
       addBuildToQueue();
       SRunningBuild runningBuild = myFixture.flushQueueAndWait();
       myFixture.finishBuild(runningBuild, false);
+      waitForTasksToFinish(Event.FINISHED);
       Mockito.verify(myFavoriteBuildProcessor, Mockito.atLeastOnce()).markAsFavorite(Mockito.eq(runningBuild.getBuildPromotion()), Mockito.eq(myBuildOwnerSupplier));
     }catch (Exception e) {
       fail(e.getMessage());
     }
+  }
+
+  public void should_call_favorite_build_processor_once_per_event_regardless_of_revision_count() {
+    prepareVcs("vcs1", "111", "rev1_2", SetVcsRootIdMode.DONT);
+    prepareVcs("vcs2", "222", "rev2_2", SetVcsRootIdMode.DONT);
+    prepareVcs("vcs3", "333", "rev3_2", SetVcsRootIdMode.DONT);
+    addBuildToQueue();
+    waitForTasksToFinish(Event.QUEUED);
+    SRunningBuild runningBuild = myFixture.flushQueueAndWait();
+    waitForTasksToFinish(Event.STARTED);
+    myFixture.finishBuild(runningBuild, false);
+    waitForTasksToFinish(Event.FINISHED);
+    then(myPublisher.getEventsReceived()).as("each event is published to all 3 revisions").hasSize(9);
+    // queued, started, finished
+    Mockito.verify(myFavoriteBuildProcessor, Mockito.times(3)).markAsFavorite(Mockito.eq(runningBuild.getBuildPromotion()), Mockito.eq(myBuildOwnerSupplier));
   }
 
   // TODO: add test for test retries enabled in runtime (via service message)

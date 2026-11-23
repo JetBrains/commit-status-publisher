@@ -1,6 +1,7 @@
 package jetbrains.buildServer.commitPublisher.processor.strategy;
 
 import com.intellij.openapi.diagnostic.Logger;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import jetbrains.buildServer.commitPublisher.Constants;
@@ -38,26 +39,27 @@ public class PullRequestBuildOwnerSupplier implements BuildOwnerSupplier {
   public Set<SUser> supplyFrom(@NotNull final SBuild build) {
     ParametersProvider parametersProvider = build.getParametersProvider();
     @Nullable final String pullRequestAuthor = parametersProvider.get(Constants.BUILD_PULL_REQUEST_AUTHOR_PARAMETER);
-    final Set<SUser> candidates = new HashSet<>();
-    if (pullRequestAuthor != null) {
-      for (final VcsRootInstanceEntry vcsRootEntry : build.getVcsRootEntries()) {
-        candidates.addAll(myVcsRootUsernamesManager.getUsers(vcsRootEntry.getVcsRoot(), pullRequestAuthor));
-      }
-    }
-
-    if (pullRequestAuthor != null && candidates.isEmpty()) {
-      LOG.info("Could not find any TeamCity users for the following author specified in the pull request: " + pullRequestAuthor + " in " + LogUtil.describe(build.getBuildPromotion()));
-    }
-
-    if (pullRequestAuthor == null && build.getBuildPromotion().hasBuildFeatureOfType("pullRequests")) {
-      Map<String, String> allPullRequestParams = new HashMap<>();
-      for (Map.Entry<String, String> e: parametersProvider.getAll().entrySet()) {
-        if (e.getKey().startsWith("teamcity.pullRequest.")) {
-          allPullRequestParams.put(e.getKey(), e.getValue());
+    if (pullRequestAuthor == null) {
+      // A build of a branch that is not a pull request has no author: the normal case, not worth a warning.
+      if (LOG.isDebugEnabled() && build.getBuildPromotion().hasBuildFeatureOfType("pullRequests")) {
+        Map<String, String> allPullRequestParams = new HashMap<>();
+        for (Map.Entry<String, String> e: parametersProvider.getAll().entrySet()) {
+          if (e.getKey().startsWith("teamcity.pullRequest.")) {
+            allPullRequestParams.put(e.getKey(), e.getValue());
+          }
         }
+        LOG.debug("No " + Constants.BUILD_PULL_REQUEST_AUTHOR_PARAMETER + " parameter available in build " + LogUtil.describe(build.getBuildPromotion()) + " with a pull request build feature, available parameters are: " + allPullRequestParams);
       }
+      return Collections.emptySet();
+    }
 
-      LOG.warn("No pull " + Constants.BUILD_PULL_REQUEST_AUTHOR_PARAMETER + " parameter available in build " + LogUtil.describe(build.getBuildPromotion()) + " with a pull request build feature, available parameters are: " + allPullRequestParams);
+    final Set<SUser> candidates = new HashSet<>();
+    for (final VcsRootInstanceEntry vcsRootEntry : build.getVcsRootEntries()) {
+      candidates.addAll(myVcsRootUsernamesManager.getUsers(vcsRootEntry.getVcsRoot(), pullRequestAuthor));
+    }
+
+    if (candidates.isEmpty()) {
+      LOG.info("Could not find any TeamCity users for the following author specified in the pull request: " + pullRequestAuthor + " in " + LogUtil.describe(build.getBuildPromotion()));
     }
     return candidates;
   }
