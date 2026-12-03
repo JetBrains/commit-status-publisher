@@ -27,6 +27,7 @@ import jetbrains.buildServer.serverSide.SBuildType;
 import jetbrains.buildServer.serverSide.SQueuedBuild;
 import jetbrains.buildServer.serverSide.SimpleParameter;
 import jetbrains.buildServer.util.StringUtil;
+import jetbrains.buildServer.util.TestFor;
 import jetbrains.buildServer.vcs.SVcsRoot;
 import jetbrains.buildServer.vcs.SVcsRootEx;
 import org.assertj.core.api.Condition;
@@ -42,6 +43,7 @@ import static org.assertj.core.api.BDDAssertions.then;
 public class PublisherManagerTest extends CommitStatusPublisherTestBase {
 
   private static final String SETTINGS_SUPPORTING_FEATURELESS_ID = "settings-supporting-featureless";
+  private static final String FAILING_SETTINGS_ID = "failing-settings";
   private static final String DUMMY_FEATURE_PARAM = "dummy-param";
   private static final String BUILD_PARAM_VALUE = "dummy-param-value";
   private static final String BUILD_PARAM_NAME = "build-param-name";
@@ -80,6 +82,17 @@ public class PublisherManagerTest extends CommitStatusPublisherTestBase {
     Map<String, String> actualParams = ((MockPublisher)configuredPublishers.values().iterator().next()).myParams;
 
     then(actualParams.get(DUMMY_FEATURE_PARAM)).as("Parametrized feature param should be resolved when creating publisher from build promotion").isEqualTo(BUILD_PARAM_VALUE);
+  }
+
+  @Test
+  @TestFor(issues = "TW-106209")
+  public void createConfiguredPublishers_skipsPublisherThatFailsToBeCreated() {
+    myServer.registerExtension(CommitStatusPublisherSettings.class, FAILING_SETTINGS_ID, new FailingSettings());
+    myBuildType.addBuildFeature(CommitStatusPublisherFeature.TYPE, Collections.singletonMap(Constants.PUBLISHER_ID_PARAM, FAILING_SETTINGS_ID));
+    SQueuedBuild build = addToQueue(myBuildType);
+
+    then(myPublisherManager.createConfiguredPublishers(build.getBuildPromotion())).containsOnlyKeys(myFeatureDescriptor.getId());
+    then(myPublisherManager.createConfiguredPublishers(myBuildType)).containsOnlyKeys(myFeatureDescriptor.getId());
   }
 
   @Test
@@ -238,6 +251,20 @@ public class PublisherManagerTest extends CommitStatusPublisherTestBase {
     myBuildType.removeBuildFeature(myFeatureDescriptor.getId()); // added in the base class, but here we don't need it
     myBuildType.addBuildFeature(CommitStatusPublisherFeature.TYPE, featureParams);
     myBuildType.addParameter(new SimpleParameter(BUILD_PARAM_NAME, BUILD_PARAM_VALUE));
+  }
+
+  static class FailingSettings extends DummyPublisherSettings {
+
+    @NotNull
+    @Override
+    public String getId() {
+      return FAILING_SETTINGS_ID;
+    }
+
+    @Override
+    public CommitStatusPublisher createPublisher(@NotNull SBuildType buildType, @NotNull String buildFeatureId, @NotNull Map<String, String> params) {
+      throw new IllegalArgumentException("Can't find connection");
+    }
   }
 
   static class SettingsSupportingFeatureless extends DummyPublisherSettings {
