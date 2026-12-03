@@ -24,10 +24,13 @@ import jetbrains.buildServer.ExtensionHolder;
 import jetbrains.buildServer.ExtensionsCollection;
 import jetbrains.buildServer.pipeline.CommitStatusPublisherConstants;
 import jetbrains.buildServer.serverSide.*;
+import jetbrains.buildServer.serverSide.impl.LogUtil;
 import jetbrains.buildServer.vcs.SVcsRoot;
 import jetbrains.buildServer.vcs.SVcsRootEx;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import static jetbrains.buildServer.commitPublisher.LoggerUtil.LOG;
 
 public class PublisherManager {
 
@@ -45,7 +48,12 @@ public class PublisherManager {
     CommitStatusPublisherSettings settings = findSettings(publisherId);
     if (settings == null)
       return null;
-    return settings.createPublisher(buildType, buildFeatureId, params);
+    try {
+      return settings.createPublisher(buildType, buildFeatureId, params);
+    } catch (RuntimeException e) {
+      LOG.warnAndDebugDetails("Failed to create commit status publisher for build feature " + buildFeatureId + " of " + LogUtil.describe(buildType), e);
+      return null;
+    }
   }
 
   @NotNull
