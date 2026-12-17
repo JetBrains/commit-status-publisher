@@ -31,11 +31,14 @@ import jetbrains.buildServer.pullRequests.VcsAuthType;
 import jetbrains.buildServer.serverSide.BuildPromotion;
 import jetbrains.buildServer.serverSide.BuildPromotionEx;
 import jetbrains.buildServer.serverSide.BuildRevision;
+import jetbrains.buildServer.serverSide.InvalidProperty;
 import jetbrains.buildServer.serverSide.SFinishedBuild;
 import jetbrains.buildServer.serverSide.SQueuedBuild;
 import jetbrains.buildServer.serverSide.SimpleParameter;
 import jetbrains.buildServer.vcs.SVcsRoot;
 import jetbrains.buildServer.vcs.VcsRootInstance;
+import jetbrains.buildServer.vcshostings.http.credentials.AccessTokenCredentials;
+import jetbrains.buildServer.vcshostings.http.credentials.BearerTokenCredentials;
 import jetbrains.buildServer.vcshostings.http.credentials.HttpCredentials;
 import jetbrains.buildServer.vcshostings.http.credentials.UsernamePasswordCredentials;
 import org.apache.http.HttpRequest;
@@ -87,6 +90,50 @@ public class BitbucketCloudPublisherTest extends HttpPublisherTest {
     }});
     then(credentials).isExactlyInstanceOf(UsernamePasswordCredentials.class)
                      .isEqualTo(new UsernamePasswordCredentials("user", "pwd"));
+  }
+
+  public void test_access_token_auth_provides_bearer_credentials() throws Exception {
+    HttpCredentials credentials = myPublisherSettings.getCredentials(myBuildType.getProject(), myVcsRoot, new HashMap<String, String>() {{
+      put(Constants.AUTH_TYPE, Constants.AUTH_TYPE_ACCESS_TOKEN);
+      put(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN, "access-token");
+    }});
+    then(credentials).isExactlyInstanceOf(BearerTokenCredentials.class);
+    then(((AccessTokenCredentials)credentials).getToken()).isEqualTo("access-token");
+  }
+
+  public void test_access_token_auth_fails_without_token() {
+    Map<String, String> params = new HashMap<String, String>() {{
+      put(Constants.AUTH_TYPE, Constants.AUTH_TYPE_ACCESS_TOKEN);
+    }};
+    try {
+      myPublisherSettings.getCredentials(myBuildType.getProject(), myVcsRoot, params);
+      fail("PublishError exception expected");
+    } catch (PublisherException ex) {
+      then(ex.getMessage()).matches(".*no access token is configured.*");
+    }
+  }
+
+  public void test_parameters_processor_accepts_access_token_and_clears_other_auth_params() {
+    Map<String, String> params = new HashMap<String, String>() {{
+      put(Constants.AUTH_TYPE, Constants.AUTH_TYPE_ACCESS_TOKEN);
+      put(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN, "access-token");
+      put(Constants.BITBUCKET_CLOUD_USERNAME, "user");
+      put(Constants.BITBUCKET_CLOUD_PASSWORD, "pwd");
+      put(Constants.TOKEN_ID, "tokenId");
+    }};
+    Collection<InvalidProperty> errors = myPublisherSettings.getParametersProcessor(myBuildType).process(params);
+    then(errors).isEmpty();
+    then(params).doesNotContainKey(Constants.BITBUCKET_CLOUD_USERNAME)
+                .doesNotContainKey(Constants.BITBUCKET_CLOUD_PASSWORD)
+                .doesNotContainKey(Constants.TOKEN_ID);
+  }
+
+  public void test_parameters_processor_requires_access_token() {
+    Map<String, String> params = new HashMap<String, String>() {{
+      put(Constants.AUTH_TYPE, Constants.AUTH_TYPE_ACCESS_TOKEN);
+    }};
+    Collection<InvalidProperty> errors = myPublisherSettings.getParametersProcessor(myBuildType).process(params);
+    then(errors).extracting(InvalidProperty::getPropertyName).containsExactly(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
   }
 
   public void should_fail_with_error_on_wrong_vcs_url() throws InterruptedException {
