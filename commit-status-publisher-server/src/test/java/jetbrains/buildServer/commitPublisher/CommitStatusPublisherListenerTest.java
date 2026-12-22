@@ -1007,9 +1007,9 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     addBadVcsRootTo(myBuildType);
     final SQueuedBuild queuedBuild = addBuildToQueue();
     assertNotNull(queuedBuild);
-    myServer.flushQueue();
 
-    waitFor(() -> {
+    waitForAssert(() -> {
+      myServer.flushQueue();
       SBuild build = queuedBuild.getBuildPromotion().getAssociatedBuild();
       return build != null && build.isFinished();
     });
@@ -1029,9 +1029,9 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     // QUEUED is published from buildPromotionSettingsFinalized, which arrives later from the settings freezer thread;
     // VersionedSettingsPrecondition does not hold back a build that failed to collect changes, so start it only after that
     waitForTasksToFinish(Event.QUEUED, SETTINGS_FINALIZED_TIMEOUT_MS);
-    myServer.flushQueue();
 
-    waitFor(() -> {
+    waitForAssert(() -> {
+      myServer.flushQueue();
       SBuild build = queuedBuild.getBuildPromotion().getAssociatedBuild();
       return build != null && build.isFinished();
     });
@@ -1061,7 +1061,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     // just to verify that previous status wasn't posted
     prepareVcs("vcs1", "113", "rev1_4", SetVcsRootIdMode.EXT_ID);
     addBuildToQueue();
-    waitFor(() -> myPublisher.getLastEvent() != Event.FINISHED);
+    waitForAssert(() -> myPublisher.getLastEvent() != Event.FINISHED);
     runningBuild = myFixture.flushQueueAndWait();
     myFixture.finishBuild(runningBuild, false);
     waitFor(() -> myPublisher.getLastEvent() == Event.FINISHED, TASK_COMPLETION_TIMEOUT_MS);
@@ -1089,7 +1089,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     // just to verify that previous status wasn't posted
     prepareVcs("vcs1", "112", "rev1_3", SetVcsRootIdMode.EXT_ID);
     addBuildToQueue();
-    waitFor(() -> myPublisher.getLastEvent() != Event.FINISHED);
+    waitForAssert(() -> myPublisher.getLastEvent() != Event.FINISHED);
     runningBuild = myFixture.flushQueueAndWait();
     myFixture.finishBuild(runningBuild, false);
     waitFor(() -> myPublisher.getLastEvent() == Event.FINISHED, TASK_COMPLETION_TIMEOUT_MS);
