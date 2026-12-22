@@ -990,9 +990,9 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     addBadVcsRootTo(myBuildType);
     final SQueuedBuild queuedBuild = addBuildToQueue();
     assertNotNull(queuedBuild);
-    myServer.flushQueue();
 
-    waitFor(() -> {
+    waitForAssert(() -> {
+      myServer.flushQueue();
       SBuild build = queuedBuild.getBuildPromotion().getAssociatedBuild();
       return build != null && build.isFinished();
     });
@@ -1009,9 +1009,9 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     myPublisher.setFallbackRevisions(Collections.singletonList(fallback));
     final SQueuedBuild queuedBuild = addBuildToQueue();
     assertNotNull(queuedBuild);
-    myServer.flushQueue();
 
-    waitFor(() -> {
+    waitForAssert(() -> {
+      myServer.flushQueue();
       SBuild build = queuedBuild.getBuildPromotion().getAssociatedBuild();
       return build != null && build.isFinished();
     });
@@ -1041,7 +1041,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     // just to verify that previous status wasn't posted
     prepareVcs("vcs1", "113", "rev1_4", SetVcsRootIdMode.EXT_ID);
     addBuildToQueue();
-    waitFor(() -> myPublisher.getLastEvent() != Event.FINISHED);
+    waitForAssert(() -> myPublisher.getLastEvent() != Event.FINISHED);
     runningBuild = myFixture.flushQueueAndWait();
     myFixture.finishBuild(runningBuild, false);
     waitFor(() -> myPublisher.getLastEvent() == Event.FINISHED, TASK_COMPLETION_TIMEOUT_MS);
@@ -1069,7 +1069,7 @@ public class CommitStatusPublisherListenerTest extends CommitStatusPublisherTest
     // just to verify that previous status wasn't posted
     prepareVcs("vcs1", "112", "rev1_3", SetVcsRootIdMode.EXT_ID);
     addBuildToQueue();
-    waitFor(() -> myPublisher.getLastEvent() != Event.FINISHED);
+    waitForAssert(() -> myPublisher.getLastEvent() != Event.FINISHED);
     runningBuild = myFixture.flushQueueAndWait();
     myFixture.finishBuild(runningBuild, false);
     waitFor(() -> myPublisher.getLastEvent() == Event.FINISHED, TASK_COMPLETION_TIMEOUT_MS);
