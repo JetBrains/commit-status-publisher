@@ -96,6 +96,17 @@
     </tr>
   </props:selectSectionPropertyContent>
 
+  <props:selectSectionPropertyContent value="${keys.authTypeAccessToken}" caption="Access token">
+    <tr>
+      <th><label for="${keys.bitbucketCloudAccessToken}">Access Token:<l:star/></label></th>
+      <td>
+        <props:passwordProperty name="${keys.bitbucketCloudAccessToken}" className="longField"/>
+        <span class="smallNote">Repository, Project or Workspace <a href="https://support.atlassian.com/bitbucket-cloud/docs/access-tokens/" target="_blank" rel="noopener noreferrer">Access token</a> with the <b><i>Repository &gt; Read</i></b> and <b><i>Repository &gt; Write</i></b> permission.</span>
+        <span class="error" id="error_${keys.bitbucketCloudAccessToken}"></span>
+      </td>
+    </tr>
+  </props:selectSectionPropertyContent>
+
   <props:selectSectionPropertyContent value="${keys.authTypeStoredToken}" caption="Refreshable access token">
     <tr>
       <th><label for="${keys.tokenId}">Refreshable access token:<l:star/></label></th>
