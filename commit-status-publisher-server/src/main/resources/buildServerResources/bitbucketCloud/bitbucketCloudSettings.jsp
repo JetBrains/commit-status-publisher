@@ -22,11 +22,13 @@
 <%@ taglib prefix="bs" tagdir="/WEB-INF/tags" %>
 <%@ taglib prefix="util" uri="/WEB-INF/functions/util" %>
 <%@ taglib prefix="oauth" tagdir="/WEB-INF/tags/oauth" %>
+<%@ taglib prefix="intprop" uri="/WEB-INF/functions/intprop" %>
 
 
 <jsp:useBean id="keys" class="jetbrains.buildServer.commitPublisher.Constants"/>
 <jsp:useBean id="oauthConnections" scope="request" type="java.util.List"/>
 <jsp:useBean id="project" scope="request" type="jetbrains.buildServer.serverSide.SProject"/>
+<jsp:useBean id="propertiesBean" scope="request" type="jetbrains.buildServer.controllers.BasePropertiesBean"/>
 
 <%@ page import="jetbrains.buildServer.serverSide.TeamCityProperties" %>
 <%@ page import="static jetbrains.buildServer.commitPublisher.Constants.BUILD_NAME_CUSTOMIZATION_TOGGLE_ENABLE" %>
@@ -76,25 +78,39 @@
 
 <props:selectSectionProperty name="${keys.authType}" title="Authentication Type" style="width: 28em;">
 
-  <props:selectSectionPropertyContent value="${keys.authTypePassword}" caption="Username / Password">
+  <props:selectSectionPropertyContent value="${keys.authTypePassword}" caption="Atlassian account">
     <tr>
-      <th><label for="${keys.bitbucketCloudUsername}">Bitbucket Username:<l:star/></label></th>
+      <th><label for="${keys.bitbucketCloudUsername}">Email:<l:star/></label></th>
       <td>
         <props:textProperty name="${keys.bitbucketCloudUsername}" className="longField"/>
-        <span class="smallNote">For <a href="https://support.atlassian.com/bitbucket-cloud/docs/api-tokens/" target="_blank" rel="noopener noreferrer">API tokens</a>, use email as username.</span>
+        <span class="smallNote">Email of the Atlassian account that owns the <a href="https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/" target="_blank" rel="noopener noreferrer">API token</a>.</span>
         <span class="error" id="error_${keys.bitbucketCloudUsername}"></span>
       </td>
     </tr>
 
     <tr>
-      <th><label for="${keys.bitbucketCloudPassword}">Bitbucket Password:<l:star/></label></th>
-      <td>
+      <th class="noBorder"><label for="${keys.bitbucketCloudPassword}">API token:<l:star/></label></th>
+      <td class="noBorder">
         <props:passwordProperty name="${keys.bitbucketCloudPassword}" className="longField"/>
-        <span class="smallNote">API token or App Password with the <b><i>Repository &gt; Read</i></b> and <b><i>Repository &gt; Write</i></b> permission.</span>
+        <span class="smallNote">API token with the <b><i>read:repository:bitbucket</i></b> scope.</span>
         <span class="error" id="error_${keys.bitbucketCloudPassword}"></span>
       </td>
     </tr>
   </props:selectSectionPropertyContent>
+
+  <%-- Hidden until TeamCity 2027.1 unless the internal property is set; a feature that already uses it keeps the option --%>
+  <c:if test="${intprop:getBoolean('teamcity.commitStatusPublisher.bitbucketCloud.accessToken.enabled') or propertiesBean.properties[keys.authType] eq keys.authTypeAccessToken}">
+  <props:selectSectionPropertyContent value="${keys.authTypeAccessToken}" caption="Access token">
+    <tr>
+      <th><label for="${keys.bitbucketCloudAccessToken}">Access token:<l:star/></label></th>
+      <td>
+        <props:passwordProperty name="${keys.bitbucketCloudAccessToken}" className="longField"/>
+        <span class="smallNote">Repository, project or workspace <a href="https://support.atlassian.com/bitbucket-cloud/docs/access-tokens/" target="_blank" rel="noopener noreferrer">access token</a> with the <b><i>Repositories &gt; Read</i></b> permission, or an <a href="https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/" target="_blank" rel="noopener noreferrer">API token</a> with the <b><i>read:repository:bitbucket</i></b> scope.</span>
+        <span class="error" id="error_${keys.bitbucketCloudAccessToken}"></span>
+      </td>
+    </tr>
+  </props:selectSectionPropertyContent>
+  </c:if>
 
   <props:selectSectionPropertyContent value="${keys.authTypeStoredToken}" caption="Refreshable access token">
     <tr>
@@ -128,9 +144,10 @@
   <props:selectSectionPropertyContent value="${keys.authTypeVCS}" caption="Use VCS root(-s) credentials">
     <tr><td colspan="2">
       <em>
-        TeamCity obtains App password / token based credentials from the VCS root settings.
-        This option will not work if the VCS root uses an SSH fetch URL, employs anonymous authentication,
-        or authenticates via an API token or regular user password.
+        TeamCity uses the credentials from the VCS root settings: a refreshable token, or <i>x-token-auth</i> in the
+        <i>Username</i> field with a repository, project or workspace access token or an API token as the password. This
+        option will not work if the VCS root uses an SSH fetch URL, employs anonymous authentication, has <i>x-token-auth</i>
+        only in the fetch URL, or uses an API token with a Bitbucket username or <i>x-bitbucket-api-token-auth</i>.
       </em>
     </td></tr>
   </props:selectSectionPropertyContent>

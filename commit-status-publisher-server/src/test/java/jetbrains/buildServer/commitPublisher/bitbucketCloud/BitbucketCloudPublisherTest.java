@@ -18,6 +18,7 @@
 
 package jetbrains.buildServer.commitPublisher.bitbucketCloud;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import jetbrains.buildServer.BuildProblemData;
@@ -31,6 +32,7 @@ import jetbrains.buildServer.pullRequests.VcsAuthType;
 import jetbrains.buildServer.serverSide.BuildPromotion;
 import jetbrains.buildServer.serverSide.BuildPromotionEx;
 import jetbrains.buildServer.serverSide.BuildRevision;
+import jetbrains.buildServer.serverSide.InvalidProperty;
 import jetbrains.buildServer.serverSide.SFinishedBuild;
 import jetbrains.buildServer.serverSide.SQueuedBuild;
 import jetbrains.buildServer.serverSide.SimpleParameter;
@@ -38,18 +40,25 @@ import jetbrains.buildServer.vcs.SVcsRoot;
 import jetbrains.buildServer.vcs.VcsRootInstance;
 import jetbrains.buildServer.vcshostings.http.credentials.HttpCredentials;
 import jetbrains.buildServer.vcshostings.http.credentials.UsernamePasswordCredentials;
+import org.apache.http.Header;
+import org.apache.http.HttpHeaders;
 import org.apache.http.HttpRequest;
 import org.apache.http.HttpResponse;
 import org.apache.http.entity.StringEntity;
-import org.jmock.Mock;
+import org.apache.http.protocol.HttpContext;
+import org.jetbrains.annotations.NotNull;
+import org.mockito.Mockito;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static org.assertj.core.api.BDDAssertions.then;
+import static org.assertj.core.data.MapEntry.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 /**
  * @author anton.zamolotskikh, 05/10/16.
@@ -59,6 +68,7 @@ public class BitbucketCloudPublisherTest extends HttpPublisherTest {
 
   private final Map<String, List<BitbucketCloudCommitBuildStatus>> myRevisionToStatus = new HashMap<>();
   private final BitbucketCloudBuildNameProvider myBuildNameProvider = new BitbucketCloudBuildNameProvider();
+  private volatile String myLastAuthorizationHeader;
 
   @Override
   public void test_testConnection_fails_on_readonly() throws InterruptedException {
@@ -87,6 +97,66 @@ public class BitbucketCloudPublisherTest extends HttpPublisherTest {
     }});
     then(credentials).isExactlyInstanceOf(UsernamePasswordCredentials.class)
                      .isEqualTo(new UsernamePasswordCredentials("user", "pwd"));
+  }
+
+  public void test_access_token_auth_sends_bearer_token() throws Exception {
+    myPublisherSettings.testConnection(myBuildType, myVcsRoot, getAccessTokenParams("my-access-token"));
+
+    then(myLastAuthorizationHeader).isEqualTo("Bearer my-access-token");
+  }
+
+  public void access_token_auth_is_accepted_and_drops_password_settings() {
+    // A feature switched from username / password or a refreshable token to access token must not keep the old credentials stored
+    Map<String, String> params = getAccessTokenParams("my-access-token");
+    params.put(Constants.BITBUCKET_CLOUD_USERNAME, "user");
+    params.put(Constants.BITBUCKET_CLOUD_PASSWORD, "pwd");
+    params.put(Constants.TOKEN_ID, "tc_token_id:CID_0:1:token");
+
+    Collection<InvalidProperty> errors = myPublisherSettings.getParametersProcessor(myBuildType).process(params);
+
+    then(errors).isEmpty();
+    then(params).containsOnly(entry(Constants.AUTH_TYPE, Constants.AUTH_TYPE_ACCESS_TOKEN),
+                              entry(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN, "my-access-token"));
+  }
+
+  public void access_token_auth_requires_token() {
+    Map<String, String> params = getAccessTokenParams("  ");
+
+    Collection<InvalidProperty> errors = myPublisherSettings.getParametersProcessor(myBuildType).process(params);
+
+    then(errors).hasSize(1);
+    then(errors.iterator().next().getPropertyName()).isEqualTo(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
+  }
+
+  @DataProvider(name = "authTypesOtherThanAccessToken")
+  public Object[][] authTypesOtherThanAccessToken() {
+    return new Object[][] {{Constants.PASSWORD}, {Constants.AUTH_TYPE_STORED_TOKEN}, {Constants.AUTH_TYPE_VCS}};
+  }
+
+  @Test(dataProvider = "authTypesOtherThanAccessToken")
+  public void switching_away_from_access_token_drops_it(@NotNull String authType) {
+    // A feature switched from access token to another authentication type must not keep the token stored
+    Map<String, String> params = getAccessTokenParams("my-access-token");
+    params.put(Constants.AUTH_TYPE, authType);
+
+    myPublisherSettings.getParametersProcessor(myBuildType).process(params);
+
+    then(params).doesNotContainKey(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
+  }
+
+  @NotNull
+  private static Map<String, String> getAccessTokenParams(@NotNull String token) {
+    Map<String, String> params = new HashMap<>();
+    params.put(Constants.AUTH_TYPE, Constants.AUTH_TYPE_ACCESS_TOKEN);
+    params.put(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN, token);
+    return params;
+  }
+
+  @Override
+  protected void mockRequestHandler(HttpRequest httpRequest, HttpResponse httpResponse, HttpContext httpContext) throws IOException {
+    Header authorization = httpRequest.getLastHeader(HttpHeaders.AUTHORIZATION);
+    myLastAuthorizationHeader = authorization == null ? null : authorization.getValue();
+    super.mockRequestHandler(httpRequest, httpResponse, httpContext);
   }
 
   public void should_fail_with_error_on_wrong_vcs_url() throws InterruptedException {
@@ -123,9 +193,8 @@ public class BitbucketCloudPublisherTest extends HttpPublisherTest {
   }
 
   public void should_allow_queued_depending_on_build_type() {
-    Mock removedBuildMock = new Mock(BuildPromotionEx.class);
-    removedBuildMock.stubs().method("getBuildTypeId").withNoArguments().will(returnValue("buildType"));
-    BuildPromotion removedBuild = (BuildPromotion)removedBuildMock.proxy();
+    BuildPromotion removedBuild = Mockito.mock(BuildPromotionEx.class);
+    when(removedBuild.getBuildTypeId()).thenReturn("buildType");
     BitbucketCloudPublisher publisher = (BitbucketCloudPublisher)myPublisher;
     assertTrue(publisher.getRevisionStatus(removedBuild, new BitbucketCloudCommitBuildStatus("buildType", BitbucketCloudBuildStatus.INPROGRESS.name(), null, DefaultStatusMessages.BUILD_QUEUED, "http://localhost:8111/viewQueued.html?itemId=123")).isEventAllowed(CommitStatusPublisher.Event.REMOVED_FROM_QUEUE, Long.MAX_VALUE));
     assertFalse(publisher.getRevisionStatus(removedBuild, new BitbucketCloudCommitBuildStatus("anotherBuildType", BitbucketCloudBuildStatus.INPROGRESS.name(), null, DefaultStatusMessages.BUILD_QUEUED, "http://localhost:8111/viewQueued.html?itemId=321")).isEventAllowed(CommitStatusPublisher.Event.REMOVED_FROM_QUEUE, Long.MAX_VALUE));
@@ -218,6 +287,7 @@ public class BitbucketCloudPublisherTest extends HttpPublisherTest {
   protected void setUp() throws Exception {
     setExpectedApiPath("/2.0");
     setExpectedEndpointPrefix("/repositories/" + OWNER + "/" + CORRECT_REPO);
+    myLastAuthorizationHeader = null;
     super.setUp();
     myExpectedRegExps.clear();
     addExpectation(EventToTest.QUEUED, "INPROGRESS", DefaultStatusMessages.BUILD_QUEUED);

@@ -137,19 +137,31 @@ public class BitbucketCloudSettings extends AuthTypeAwareSettings implements Com
         switch (authType) {
           case Constants.PASSWORD:
             params.remove(Constants.TOKEN_ID);
+            params.remove(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
 
             if (StringUtil.isEmptyOrSpaces(params.get(Constants.BITBUCKET_CLOUD_USERNAME))) {
-              errors.add(new InvalidProperty(Constants.BITBUCKET_CLOUD_USERNAME, "Username must be specified"));
+              errors.add(new InvalidProperty(Constants.BITBUCKET_CLOUD_USERNAME, "Email must be specified"));
             }
 
             if (StringUtil.isEmptyOrSpaces(params.get(Constants.BITBUCKET_CLOUD_PASSWORD))) {
-              errors.add(new InvalidProperty(Constants.BITBUCKET_CLOUD_PASSWORD, "Password must be specified"));
+              errors.add(new InvalidProperty(Constants.BITBUCKET_CLOUD_PASSWORD, "API token must be specified"));
+            }
+            break;
+
+          case Constants.AUTH_TYPE_ACCESS_TOKEN:
+            params.remove(Constants.BITBUCKET_CLOUD_USERNAME);
+            params.remove(Constants.BITBUCKET_CLOUD_PASSWORD);
+            params.remove(Constants.TOKEN_ID);
+
+            if (StringUtil.isEmptyOrSpaces(params.get(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN))) {
+              errors.add(new InvalidProperty(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN, "Access token must be specified"));
             }
             break;
 
           case Constants.AUTH_TYPE_STORED_TOKEN:
             params.remove(Constants.BITBUCKET_CLOUD_USERNAME);
             params.remove(Constants.BITBUCKET_CLOUD_PASSWORD);
+            params.remove(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
 
             if (StringUtil.isEmpty(params.get(Constants.TOKEN_ID))) {
               errors.add(new InvalidProperty(Constants.TOKEN_ID, "No token configured"));
@@ -159,6 +171,7 @@ public class BitbucketCloudSettings extends AuthTypeAwareSettings implements Com
           case Constants.AUTH_TYPE_VCS:
             params.remove(Constants.BITBUCKET_CLOUD_USERNAME);
             params.remove(Constants.BITBUCKET_CLOUD_PASSWORD);
+            params.remove(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
             params.remove(Constants.TOKEN_ID);
 
             String vcsRootId = params.get(Constants.VCS_ROOT_ID_PARAM);
@@ -285,6 +298,15 @@ public class BitbucketCloudSettings extends AuthTypeAwareSettings implements Com
     return params.get(Constants.BITBUCKET_CLOUD_PASSWORD);
   }
 
+  @NotNull
+  @Override
+  protected HttpCredentials getAccessTokenCredentials(@NotNull Map<String, String> params) throws PublisherException {
+    final String token = params.get(Constants.BITBUCKET_CLOUD_ACCESS_TOKEN);
+    if (StringUtil.isEmptyOrSpaces(token)) {
+      throw new PublisherException("authentication type is set to access token, but no Bitbucket Cloud access token is configured");
+    }
+    return getAccessTokenCredentials(token);
+  }
 
   @Override
   public HttpCredentials getVcsRootPasswordCredentials(@NotNull VcsRoot root, @Nullable Map<String, String> vcsProperties) throws PublisherException {

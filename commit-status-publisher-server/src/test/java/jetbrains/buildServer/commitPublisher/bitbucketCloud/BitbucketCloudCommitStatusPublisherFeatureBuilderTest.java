@@ -56,4 +56,32 @@ public class BitbucketCloudCommitStatusPublisherFeatureBuilderTest extends BaseS
       entry("bitbucketUsername", username),
       entry("secure:bitbucketPassword", password));
   }
+
+  @Test
+  public void buildForAccessToken() {
+    final String token = "my-token";
+
+    final VcsHostingBuildFeature feature = myBitbucketCloudFeatureBuilder.withPassword("my-username", "my-password")
+                                                                         .withPersonalToken(token)
+                                                                         .build(myBuildType);
+
+    then(feature.getType()).isEqualTo("commit-status-publisher");
+    then(feature.getParameters()).containsOnly(
+      entry("publisherId", "bitbucketCloudPublisher"),
+      entry("authType", "token"),
+      entry("secure:bitbucketCloudAccessToken", token));
+  }
+
+  @Test
+  public void buildForPasswordAfterAccessToken() {
+    final VcsHostingBuildFeature feature = myBitbucketCloudFeatureBuilder.withPersonalToken("my-token")
+                                                                         .withPassword("my-username", "my-password")
+                                                                         .build(myBuildType);
+
+    then(feature.getParameters()).containsOnly(
+      entry("publisherId", "bitbucketCloudPublisher"),
+      entry("authType", "password"),
+      entry("bitbucketUsername", "my-username"),
+      entry("secure:bitbucketPassword", "my-password"));
+  }
 }

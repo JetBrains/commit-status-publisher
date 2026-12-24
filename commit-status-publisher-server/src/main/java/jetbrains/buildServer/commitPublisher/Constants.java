@@ -86,6 +86,7 @@ public class Constants {
   public static final String BITBUCKET_PUBLISHER_ID = "bitbucketCloudPublisher";
   public static final String BITBUCKET_CLOUD_USERNAME = "bitbucketUsername";
   public static final String BITBUCKET_CLOUD_PASSWORD = "secure:bitbucketPassword";
+  public static final String BITBUCKET_CLOUD_ACCESS_TOKEN = "secure:bitbucketCloudAccessToken";
 
   public static final String GITLAB_PUBLISHER_ID = "gitlabStatusPublisher";
   public static final String GITLAB_API_URL = "gitlabApiUrl";
@@ -122,6 +123,11 @@ public class Constants {
   @NotNull
   public String getAuthTypePassword() {
     return PASSWORD;
+  }
+
+  @NotNull
+  public String getAuthTypeAccessToken() {
+    return AUTH_TYPE_ACCESS_TOKEN;
   }
 
   @NotNull
@@ -222,6 +228,11 @@ public class Constants {
   @NotNull
   public String getBitbucketCloudPassword() {
     return BITBUCKET_CLOUD_PASSWORD;
+  }
+
+  @NotNull
+  public String getBitbucketCloudAccessToken() {
+    return BITBUCKET_CLOUD_ACCESS_TOKEN;
   }
 
   @NotNull
